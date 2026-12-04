@@ -467,6 +467,14 @@ impl Device {
         false
     }
 
+    /// Returns false if the device is known to ignore scenes sent via
+    /// the LAN API (as ptReal packets).
+    pub fn supports_lan_scenes(&self) -> bool {
+        self.resolve_quirk()
+            .map(|quirk| !quirk.lan_scenes_unsupported)
+            .unwrap_or(true)
+    }
+
     pub fn resolve_quirk(&self) -> Option<Quirk> {
         match resolve_quirk(&self.sku) {
             Some(q) => Some(q.clone()),
@@ -609,5 +617,13 @@ mod test {
 
         let device = Device::new("H6127", "ce");
         assert_eq!(device.name(), "H6127_CE");
+    }
+
+    #[test]
+    fn lan_scene_support() {
+        assert!(!Device::new("H60A6", "AA:BB:CC:DD:EE:FF:42:2A").supports_lan_scenes());
+        assert!(Device::new("H6022", "AA:BB:CC:DD:EE:FF:42:2A").supports_lan_scenes());
+        // Unknown SKUs keep the LAN path
+        assert!(Device::new("H9999", "AA:BB:CC:DD:EE:FF:42:2A").supports_lan_scenes());
     }
 }

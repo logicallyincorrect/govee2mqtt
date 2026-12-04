@@ -659,18 +659,29 @@ impl State {
                     self.device_mut(&device.sku, &device.id)
                         .await
                         .set_active_scene(Some(scene));
+                    self.notify_of_state_change(&device.id).await?;
                     return Ok(());
                 }
             }
         }
 
         if let Some(lan_dev) = &device.lan_device {
+            if !device.supports_lan_scenes() {
+                anyhow::bail!(
+                    "{device} ignores scenes sent via the LAN API; \
+                     configure a Platform API key to set scenes"
+                );
+            }
             log::info!("Using LAN API to set {device} to scene {scene}");
             lan_dev.set_scene_by_name(scene).await?;
 
             self.device_mut(&device.sku, &device.id)
                 .await
                 .set_active_scene(Some(scene));
+            // ptReal packets are not acknowledged and the scene does not
+            // show in the LAN status, so tell Home Assistant now rather
+            // than at the next poll.
+            self.notify_of_state_change(&device.id).await?;
             return Ok(());
         }
 

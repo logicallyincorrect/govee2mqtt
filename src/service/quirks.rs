@@ -39,6 +39,9 @@ pub struct Quirk {
     /// their state.
     pub iot_api_supported: bool,
     pub show_as_preset_buttons: Option<&'static [&'static str]>,
+    /// If true, the device ignores scenes sent as ptReal packets via
+    /// the LAN API, so scenes can only be applied via the Platform API.
+    pub lan_scenes_unsupported: bool,
 }
 
 impl Quirk {
@@ -61,6 +64,7 @@ impl Quirk {
             platform_humidity_sensor_units: None,
             iot_api_supported: false,
             show_as_preset_buttons: None,
+            lan_scenes_unsupported: false,
         }
     }
 
@@ -138,6 +142,11 @@ impl Quirk {
         self
     }
 
+    pub fn with_lan_scenes_unsupported(mut self) -> Self {
+        self.lan_scenes_unsupported = true;
+        self
+    }
+
     pub fn with_ble_only(mut self, ble_only: bool) -> Self {
         self.ble_only = ble_only;
         self
@@ -183,6 +192,10 @@ fn load_quirks() -> HashMap<String, Quirk> {
         // Color temperature is more restrictive than the fallback range
         // <https://github.com/wez/govee2mqtt/issues/511>
         Quirk::lan_api_capable_light("H6022", BULB).with_color_temp_range(2700, 6500),
+        // The H60A6 ceiling light does not act on ptReal packets sent via
+        // the LAN API, so LAN scenes silently do nothing. Otherwise the
+        // same as the LAN fallback.
+        Quirk::lan_api_capable_light("H60A6", BULB).with_lan_scenes_unsupported(),
         Quirk::lan_api_capable_light("H610A", STRIP),
         // At the time of writing, the metadata
         // returned by Govee is completely bogus for this
@@ -348,4 +361,37 @@ fn load_quirks() -> HashMap<String, Quirk> {
 
 pub fn resolve_quirk(sku: &str) -> Option<&'static Quirk> {
     QUIRKS.get(sku)
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn h60a6_skips_lan_scenes_and_is_otherwise_the_lan_fallback() {
+        let quirk = resolve_quirk("H60A6").expect("H60A6 quirk");
+        assert!(quirk.lan_scenes_unsupported);
+
+        // Everything else matches what an unknown LAN light gets
+        // (Device::resolve_quirk), so only scenes change.
+        let fallback = Quirk::light("H60A6", BULB).with_lan_api();
+        assert!(!fallback.lan_scenes_unsupported);
+        assert_eq!(quirk.icon, fallback.icon);
+        assert_eq!(quirk.device_type, fallback.device_type);
+        assert_eq!(quirk.supports_rgb, fallback.supports_rgb);
+        assert_eq!(quirk.supports_brightness, fallback.supports_brightness);
+        assert_eq!(quirk.color_temp_range, fallback.color_temp_range);
+        assert_eq!(quirk.lan_api_capable, fallback.lan_api_capable);
+        assert_eq!(quirk.iot_api_supported, fallback.iot_api_supported);
+        assert_eq!(quirk.avoid_platform_api, fallback.avoid_platform_api);
+        assert_eq!(quirk.ble_only, fallback.ble_only);
+    }
+
+    #[test]
+    fn other_lan_lights_keep_lan_scenes() {
+        for sku in ["H6022", "H610A"] {
+            let quirk = resolve_quirk(sku).expect("quirk");
+            assert!(!quirk.lan_scenes_unsupported, "{sku}");
+        }
+    }
 }
